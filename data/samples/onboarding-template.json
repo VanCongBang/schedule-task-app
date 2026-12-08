@@ -1,0 +1,11 @@
+{
+  "documentType": "ONBOARDING_FORM",
+  "employee": {
+    "name": "{{employee.name}}",
+    "email": "{{employee.email}}",
+    "greeting": "Welcome {{employee.name}} to {{department}}!",
+    "laptopRequired": "{{equipment.laptop}}"
+  },
+  "role": "{{role}}",
+  "status": "READY"
+}

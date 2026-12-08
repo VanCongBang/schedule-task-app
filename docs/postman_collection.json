@@ -1,0 +1,130 @@
+{
+  "info": {
+    "name": "Schedule Task Application API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "API collection for Schedule Task Application (health, create, push, idempotency, list, detail, pause, resume, cancel)."
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:3100"
+    },
+    {
+      "key": "taskId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Health - Liveness",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/health"
+      }
+    },
+    {
+      "name": "Health - Readiness",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/ready"
+      }
+    },
+    {
+      "name": "Create Schedule - FILE_READ (Once)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-Correlation-Id", "value": "corr-postman-file-read" },
+          { "key": "Idempotency-Key", "value": "idem-postman-file-read-1" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Read sample note\",\n  \"type\": \"FILE_READ\",\n  \"scheduleAt\": \"2026-12-08T15:00:00Z\",\n  \"payload\": {\n    \"filePath\": \"samples/sample-note.txt\",\n    \"maxPreviewChars\": 300\n  }\n}"
+        },
+        "url": "{{baseUrl}}/api/schedules"
+      }
+    },
+    {
+      "name": "Create Schedule - FILE_IMPORT (Cron)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-Correlation-Id", "value": "corr-postman-file-import" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Periodic CSV & JSON import\",\n  \"type\": \"FILE_IMPORT\",\n  \"cronExpr\": \"*/5 * * * *\",\n  \"payload\": {\n    \"files\": [\n      \"samples/employees.csv\",\n      \"samples/departments.json\"\n    ],\n    \"continueOnError\": true\n  }\n}"
+        },
+        "url": "{{baseUrl}}/api/schedules"
+      }
+    },
+    {
+      "name": "Push Task - FORM_FILL (Immediate)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-Correlation-Id", "value": "corr-postman-form-fill" },
+          { "key": "Idempotency-Key", "value": "idem-postman-form-fill-1" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Generate onboarding JSON\",\n  \"type\": \"FORM_FILL\",\n  \"payload\": {\n    \"templatePath\": \"samples/onboarding-template.json\",\n    \"data\": {\n      \"employee\": {\n        \"name\": \"Van Cong Bang\",\n        \"email\": \"bang.vancong@example.local\"\n      },\n      \"department\": \"Engineering\",\n      \"role\": \"Backend Engineer\",\n      \"equipment\": {\n        \"laptop\": true\n      }\n    },\n    \"outputFile\": \"outputs/postman-onboarding.json\"\n  }\n}"
+        },
+        "url": "{{baseUrl}}/api/schedules/push"
+      }
+    },
+    {
+      "name": "Push Task - EMAIL (Immediate)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-Correlation-Id", "value": "corr-postman-email" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Send automation email\",\n  \"type\": \"EMAIL\",\n  \"payload\": {\n    \"recipients\": [\"receiver@example.local\"],\n    \"subject\": \"Postman Schedule Email Test\",\n    \"body\": \"Hello from Schedule Task Application!\"\n  }\n}"
+        },
+        "url": "{{baseUrl}}/api/schedules/push"
+      }
+    },
+    {
+      "name": "List Schedules",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/schedules?page=1&limit=20"
+      }
+    },
+    {
+      "name": "Get Schedule Detail",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/schedules/{{taskId}}"
+      }
+    },
+    {
+      "name": "Pause Schedule",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/api/schedules/{{taskId}}/pause"
+      }
+    },
+    {
+      "name": "Resume Schedule",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/api/schedules/{{taskId}}/resume"
+      }
+    },
+    {
+      "name": "Cancel Schedule",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/api/schedules/{{taskId}}/cancel"
+      }
+    }
+  ]
+}

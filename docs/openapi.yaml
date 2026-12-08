@@ -1,0 +1,369 @@
+openapi: 3.0.3
+info:
+  title: Schedule Task Application API
+  version: 1.0.0
+  description: |
+    Production-style Node.js Schedule Task service supporting one-time and recurring cron tasks,
+    external task push, DB-backed idempotency, atomic distributed-safe job claiming, retries with
+    exponential backoff, per-task timeouts, and correlation ID tracing.
+servers:
+  - url: http://127.0.0.1:3100
+    description: Local Docker Compose server
+
+tags:
+  - name: Health
+  - name: Schedules
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Liveness probe
+      responses:
+        '200':
+          description: Process is alive
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  status: { type: string, example: alive }
+                  service: { type: string, example: schedule-task-app }
+                  uptimeSec: { type: integer }
+                  timestamp: { type: string, format: date-time }
+
+  /ready:
+    get:
+      tags: [Health]
+      summary: Readiness probe (database and scheduler)
+      responses:
+        '200':
+          description: Service is ready to receive traffic
+        '503':
+          description: Service is not ready
+
+  /api/schedules:
+    post:
+      tags: [Schedules]
+      summary: Create a scheduled task (one-time via scheduleAt or recurring via cronExpr)
+      parameters:
+        - in: header
+          name: X-Correlation-Id
+          schema: { type: string }
+          description: Optional correlation ID propagated across HTTP logs and async execution
+        - in: header
+          name: Idempotency-Key
+          schema: { type: string }
+          description: Optional idempotency key to prevent duplicate task creation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateScheduleRequest'
+            examples:
+              fileRead:
+                summary: FILE_READ once
+                value:
+                  name: Read sample note
+                  type: FILE_READ
+                  scheduleAt: "2026-12-08T15:00:00Z"
+                  payload:
+                    filePath: samples/sample-note.txt
+                    maxPreviewChars: 200
+              fileImport:
+                summary: FILE_IMPORT multiple files
+                value:
+                  name: Import employees and departments
+                  type: FILE_IMPORT
+                  cronExpr: "*/5 * * * *"
+                  payload:
+                    files:
+                      - samples/employees.csv
+                      - samples/departments.json
+                    continueOnError: true
+              formFill:
+                summary: FORM_FILL from template
+                value:
+                  name: Fill onboarding form
+                  type: FORM_FILL
+                  scheduleAt: "2026-12-08T15:00:00Z"
+                  payload:
+                    templatePath: samples/onboarding-template.json
+                    data:
+                      employee:
+                        name: Van Cong Bang
+                        email: bang.vancong@example.local
+                      department: Engineering
+                      role: Backend Engineer
+                      equipment:
+                        laptop: true
+                    outputFile: outputs/bang-onboarding.json
+              emailTask:
+                summary: EMAIL scheduled notification
+                value:
+                  name: Send daily digest
+                  type: EMAIL
+                  scheduleAt: "2026-12-08T15:00:00Z"
+                  payload:
+                    recipients: ["team@example.local"]
+                    subject: Daily Report Ready
+                    body: The scheduled automation task completed.
+      responses:
+        '201':
+          description: Task created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduleResponse'
+        '200':
+          description: Idempotent replay of existing task
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduleResponse'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    get:
+      tags: [Schedules]
+      summary: List scheduled tasks with filtering and pagination
+      parameters:
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [pending, running, success, failed, retrying, paused, cancelled]
+        - in: query
+          name: type
+          schema:
+            type: string
+            enum: [FILE_READ, FILE_IMPORT, FORM_FILL, EMAIL]
+        - in: query
+          name: source
+          schema:
+            type: string
+            enum: [API, PUSH]
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - in: query
+          name: sortBy
+          schema: { type: string, enum: [createdAt, nextRunAt, updatedAt, status], default: createdAt }
+        - in: query
+          name: sortOrder
+          schema: { type: string, enum: [asc, desc], default: desc }
+      responses:
+        '200':
+          description: List of tasks
+
+  /api/schedules/push:
+    post:
+      tags: [Schedules]
+      summary: Push a task from an external system (immediate if scheduleAt/cronExpr omitted)
+      parameters:
+        - in: header
+          name: X-Correlation-Id
+          schema: { type: string }
+        - in: header
+          name: Idempotency-Key
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushScheduleRequest'
+      responses:
+        '202':
+          description: Push task accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduleResponse'
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduleResponse'
+        '400':
+          description: Validation error
+
+  /api/schedules/{id}:
+    get:
+      tags: [Schedules]
+      summary: Get task details and execution history
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Task details with execution history
+        '400':
+          description: Invalid UUID
+        '404':
+          description: Task not found
+
+  /api/schedules/{id}/cancel:
+    patch:
+      tags: [Schedules]
+      summary: Cancel a task that is pending, retrying, or paused
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Task cancelled
+        '404':
+          description: Task not found
+        '409':
+          description: Invalid state transition
+
+  /api/schedules/{id}/pause:
+    patch:
+      tags: [Schedules]
+      summary: Pause a task that is pending or retrying
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Task paused
+        '404':
+          description: Task not found
+        '409':
+          description: Invalid state transition
+
+  /api/schedules/{id}/resume:
+    patch:
+      tags: [Schedules]
+      summary: Resume a paused task
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Task resumed
+        '404':
+          description: Task not found
+        '409':
+          description: Invalid state transition
+
+components:
+  schemas:
+    FileReadPayload:
+      type: object
+      required: [filePath]
+      properties:
+        filePath: { type: string }
+        encoding: { type: string, enum: [utf8, ascii, latin1], default: utf8 }
+        maxPreviewChars: { type: integer, minimum: 1, maximum: 10000, default: 500 }
+
+    FileImportPayload:
+      type: object
+      required: [files]
+      properties:
+        files:
+          type: array
+          minItems: 1
+          items:
+            oneOf:
+              - type: string
+              - type: object
+                required: [path]
+                properties:
+                  path: { type: string }
+                  format: { type: string, enum: [csv, json, ndjson] }
+        continueOnError: { type: boolean, default: true }
+
+    FormFillPayload:
+      type: object
+      required: [data]
+      properties:
+        template: { type: object, additionalProperties: true }
+        templatePath: { type: string }
+        data: { type: object, additionalProperties: true }
+        defaults: { type: object, additionalProperties: true }
+        strict: { type: boolean, default: true }
+        outputFile: { type: string }
+
+    EmailPayload:
+      type: object
+      required: [recipients, subject, body]
+      properties:
+        recipients:
+          type: array
+          minItems: 1
+          items: { type: string, format: email }
+        cc:
+          type: array
+          items: { type: string, format: email }
+        bcc:
+          type: array
+          items: { type: string, format: email }
+        subject: { type: string, maxLength: 255 }
+        body: { type: string }
+        isHtml: { type: boolean, default: false }
+        from: { type: string, format: email }
+
+    CreateScheduleRequest:
+      type: object
+      required: [type, payload]
+      properties:
+        name: { type: string, maxLength: 255 }
+        type: { type: string, enum: [FILE_READ, FILE_IMPORT, FORM_FILL, EMAIL] }
+        payload:
+          oneOf:
+            - $ref: '#/components/schemas/FileReadPayload'
+            - $ref: '#/components/schemas/FileImportPayload'
+            - $ref: '#/components/schemas/FormFillPayload'
+            - $ref: '#/components/schemas/EmailPayload'
+        scheduleAt: { type: string, format: date-time }
+        cronExpr: { type: string, example: "*/5 * * * *" }
+        timezone: { type: string, default: UTC }
+        idempotencyKey: { type: string }
+        maxRetries: { type: integer, minimum: 0, maximum: 10 }
+        retryDelayMs: { type: integer, minimum: 100, maximum: 300000 }
+        timeoutMs: { type: integer, minimum: 100, maximum: 300000 }
+
+    PushScheduleRequest:
+      allOf:
+        - $ref: '#/components/schemas/CreateScheduleRequest'
+
+    ScheduleResponse:
+      type: object
+      properties:
+        ok: { type: boolean }
+        idempotentReplay: { type: boolean }
+        data: { type: object }
+        correlationId: { type: string }
+
+    ErrorResponse:
+      type: object
+      properties:
+        ok: { type: boolean, example: false }
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details: {}
+        correlationId: { type: string, nullable: true }
+        timestamp: { type: string, format: date-time }

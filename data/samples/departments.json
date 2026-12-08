@@ -1,0 +1,4 @@
+[
+  { "code": "ENG", "name": "Engineering", "costCenter": 1001 },
+  { "code": "OPS", "name": "Operations", "costCenter": 1002 }
+]

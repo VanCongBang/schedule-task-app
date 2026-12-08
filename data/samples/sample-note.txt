@@ -1,0 +1,3 @@
+Schedule Task Application Sample Note
+Line 2: Demonstrating FR-04 File Read Task metadata & preview extraction.
+Line 3: Safe path validation prevents reading outside ALLOWED_DATA_DIR.

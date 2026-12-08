@@ -1,0 +1,4 @@
+employeeId,fullName,department,email
+E001,"Van Cong Bang",Engineering,bang.vancong@example.local
+E002,"Tran Thi Binh",Operations,binh.tran@example.local
+E003,"Le Minh Chau",Finance,chau.le@example.local
